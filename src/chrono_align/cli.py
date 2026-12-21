@@ -7,6 +7,11 @@ from chrono_align.config import load_rules
 from chrono_align.fusion.filter import filter_and_dedup
 from chrono_align.ingest.loader import load_jsonl
 from chrono_align.report.summary import build_report, write_reports
+from chrono_align.storage.mysql_store import (
+    MySQLConfig,
+    init_mysql_db,
+    save_alignment_run_mysql,
+)
 from chrono_align.storage.sqlite_store import init_db, save_alignment_run
 from chrono_align.sync.aligner import align_streams
 from chrono_align.sync.offset import apply_clock_offsets
@@ -35,7 +40,9 @@ def main() -> None:
     align_cmd.add_argument("--gap-ms", type=int, default=None)
     align_cmd.add_argument("--clock-offset", action="append", default=None, help="source=ms (반복 가능)")
     align_cmd.add_argument("--report-dir", type=Path, default=None)
+    align_cmd.add_argument("--backend", choices=["sqlite", "mysql"], default="sqlite")
     align_cmd.add_argument("--db", type=Path, default=None)
+    align_cmd.add_argument("--mysql-schema", type=Path, default=Path("db/schema_mysql.sql"))
 
     args = parser.parse_args()
 
@@ -66,7 +73,7 @@ def main() -> None:
             write_reports(report, args.report_dir)
             print(f"리포트 저장 완료: {args.report_dir / 'report.json'}, {args.report_dir / 'report.md'}")
 
-        if args.db is not None:
+        if args.backend == "sqlite" and args.db is not None:
             conn = init_db(args.db)
             try:
                 run_id = save_alignment_run(
@@ -79,7 +86,23 @@ def main() -> None:
                 )
             finally:
                 conn.close()
-            print(f"DB 저장 완료: {args.db} (run_id={run_id})")
+            print(f"SQLite 저장 완료: {args.db} (run_id={run_id})")
+
+        elif args.backend == "mysql":
+            cfg = MySQLConfig.from_env()
+            conn = init_mysql_db(cfg, schema_path=str(args.mysql_schema))
+            try:
+                run_id = save_alignment_run_mysql(
+                    conn,
+                    input_path=str(args.input),
+                    min_confidence=min_conf,
+                    gap_threshold_ms=gap_ms,
+                    report=report,
+                    records=aligned,
+                )
+            finally:
+                conn.close()
+            print(f"MySQL 저장 완료: {cfg.host}:{cfg.port}/{cfg.database} (run_id={run_id})")
 
 
 if __name__ == "__main__":
