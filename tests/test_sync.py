@@ -93,3 +93,52 @@ def test_cli_overrides_rules_yaml(tmp_path: Path) -> None:
     assert "min_conf=0.5, gap_ms=1500" in proc.stdout
     report_data = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
     assert report_data["gap_count"] == 1
+from chrono_align.report.summary import write_reports
+from chrono_align.storage.sqlite_store import init_db, save_alignment_run
+from chrono_align.sync.offset import apply_clock_offsets
+
+
+def test_apply_clock_offsets_and_gap_effect() -> None:
+    rows = [
+        TrackRecord(1000, "ir_drone_1", "T1", 10.0, 20.0, 0.85),
+        TrackRecord(3600, "cctv_cam_4", "C9", 14.0, 25.0, 0.90),
+    ]
+
+    shifted = apply_clock_offsets(rows, {"cctv_cam_4": -1200})
+    assert shifted[0].ts_ms == 1000
+    assert shifted[1].ts_ms == 2400
+
+    aligned = align_streams(shifted, gap_threshold_ms=1500)
+    assert aligned[1].status == "NORMAL"
+
+
+def test_sqlite_store_persists_run_and_tracks(tmp_path: Path) -> None:
+    rows = [
+        TrackRecord(1000, "ir_drone_1", "T1", 10.0, 20.0, 0.82),
+        TrackRecord(1120, "cctv_cam_4", "C9", 10.8, 20.4, 0.74),
+        TrackRecord(3600, "ir_drone_1", "T1", 14.0, 25.0, 0.88),
+    ]
+    fused = filter_and_dedup(rows, min_confidence=0.5)
+    aligned = align_streams(fused, gap_threshold_ms=1500)
+    report = build_report(rows, fused, aligned)
+
+    db_path = tmp_path / "chrono_align.db"
+    conn = init_db(db_path, schema_path="db/schema.sql")
+    try:
+        run_id = save_alignment_run(
+            conn,
+            input_path="data/samples/tracks.jsonl",
+            min_confidence=0.5,
+            gap_threshold_ms=1500,
+            report=report,
+            records=aligned,
+        )
+        run_count = conn.execute("SELECT COUNT(*) FROM alignment_runs WHERE run_id = ?", (run_id,)).fetchone()[0]
+        track_count = conn.execute("SELECT COUNT(*) FROM aligned_tracks WHERE run_id = ?", (run_id,)).fetchone()[0]
+    finally:
+        conn.close()
+
+    assert run_count == 1
+    assert track_count == len(aligned)
+    write_reports(report, tmp_path / "reports")
+    assert (tmp_path / "reports" / "report.json").exists()

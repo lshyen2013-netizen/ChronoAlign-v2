@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 from pathlib import Path
@@ -7,19 +7,35 @@ from chrono_align.config import load_rules
 from chrono_align.fusion.filter import filter_and_dedup
 from chrono_align.ingest.loader import load_jsonl
 from chrono_align.report.summary import build_report, write_reports
+from chrono_align.storage.sqlite_store import init_db, save_alignment_run
 from chrono_align.sync.aligner import align_streams
+from chrono_align.sync.offset import apply_clock_offsets
+
+
+def parse_clock_offsets(items: list[str] | None) -> dict[str, int]:
+    if not items:
+        return {}
+    offsets: dict[str, int] = {}
+    for item in items:
+        if "=" not in item:
+            raise ValueError(f"잘못된 --clock-offset 형식입니다 (예: cctv_cam_4=-120): {item}")
+        source, raw_ms = item.split("=", 1)
+        offsets[source.strip()] = int(raw_ms.strip())
+    return offsets
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="chrono-align")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    align_cmd = sub.add_parser("align", help="로그 로드, 필터/병합, 정렬 및 갭 태깅")
+    align_cmd = sub.add_parser("align", help="로그 로드, 오프셋 보정, 필터/병합, 정렬 및 갭 태깅")
     align_cmd.add_argument("--input", required=True, type=Path)
     align_cmd.add_argument("--config", default=Path("config/rules.yaml"), type=Path)
     align_cmd.add_argument("--min-conf", type=float, default=None)
     align_cmd.add_argument("--gap-ms", type=int, default=None)
+    align_cmd.add_argument("--clock-offset", action="append", default=None, help="source=ms (반복 가능)")
     align_cmd.add_argument("--report-dir", type=Path, default=None)
+    align_cmd.add_argument("--db", type=Path, default=None)
 
     args = parser.parse_args()
 
@@ -27,14 +43,17 @@ def main() -> None:
         rules = load_rules(args.config)
         min_conf = args.min_conf if args.min_conf is not None else rules.fusion.min_confidence
         gap_ms = args.gap_ms if args.gap_ms is not None else rules.sync.gap_threshold_ms
+        offsets_ms = parse_clock_offsets(args.clock_offset)
 
         raw = load_jsonl(args.input)
+        shifted = apply_clock_offsets(raw, offsets_ms)
         fused = filter_and_dedup(
-            raw,
+            shifted,
             min_confidence=min_conf,
             dedup_distance_m=rules.sync.dedup_distance_m,
         )
         aligned = align_streams(fused, gap_threshold_ms=gap_ms)
+        report = build_report(raw, fused, aligned)
 
         print(f"입력: {len(raw)}건 -> 정제 후: {len(aligned)}건 (min_conf={min_conf}, gap_ms={gap_ms})")
         for r in aligned:
@@ -44,9 +63,23 @@ def main() -> None:
             )
 
         if args.report_dir is not None:
-            report = build_report(raw, fused, aligned)
             write_reports(report, args.report_dir)
             print(f"리포트 저장 완료: {args.report_dir / 'report.json'}, {args.report_dir / 'report.md'}")
+
+        if args.db is not None:
+            conn = init_db(args.db)
+            try:
+                run_id = save_alignment_run(
+                    conn,
+                    input_path=str(args.input),
+                    min_confidence=min_conf,
+                    gap_threshold_ms=gap_ms,
+                    report=report,
+                    records=aligned,
+                )
+            finally:
+                conn.close()
+            print(f"DB 저장 완료: {args.db} (run_id={run_id})")
 
 
 if __name__ == "__main__":
