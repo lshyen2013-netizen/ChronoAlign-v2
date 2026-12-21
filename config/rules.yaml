@@ -1,0 +1,8 @@
+sync:
+  max_clock_skew_ms: 500
+  gap_threshold_ms: 1500
+  dedup_distance_m: 3.0
+
+fusion:
+  min_confidence: 0.5
+  max_jump_m: 25.0

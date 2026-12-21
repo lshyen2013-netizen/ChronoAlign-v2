@@ -1,0 +1,4 @@
+{"ts_ms": 1000, "source": "ir_drone_1", "track_id": "T1", "x": 10.0, "y": 20.0, "conf": 0.82}
+{"ts_ms": 1120, "source": "cctv_cam_4", "track_id": "C9", "x": 10.8, "y": 20.4, "conf": 0.74}
+{"ts_ms": 1400, "source": "ir_drone_1", "track_id": "T1", "x": 11.2, "y": 21.0, "conf": 0.31}
+{"ts_ms": 3600, "source": "ir_drone_1", "track_id": "T1", "x": 14.0, "y": 25.0, "conf": 0.88}
