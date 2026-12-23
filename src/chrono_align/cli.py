@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import argparse
 from pathlib import Path
@@ -28,6 +28,62 @@ def parse_clock_offsets(items: list[str] | None) -> dict[str, int]:
         offsets[source.strip()] = int(raw_ms.strip())
     return offsets
 
+
+
+def _print_runs_sqlite(db_path: str, limit: int) -> None:
+    import sqlite3
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT id, created_at, status FROM alignment_runs ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    for r in rows:
+        print(dict(r))
+
+def _print_show_sqlite(db_path: str, run_id: int) -> None:
+    import sqlite3
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        run = conn.execute("SELECT * FROM alignment_runs WHERE id = ?", (run_id,)).fetchone()
+        tracks = conn.execute(
+            "SELECT * FROM aligned_tracks WHERE run_id = ? ORDER BY ts_ms, id LIMIT 50",
+            (run_id,),
+        ).fetchall()
+    print({"run": dict(run) if run else None, "tracks_preview": [dict(t) for t in tracks]})
+
+def _mysql_conn_from_env():
+    import os, pymysql
+    return pymysql.connect(
+        host=os.environ.get("MYSQL_HOST", "127.0.0.1"),
+        port=int(os.environ.get("MYSQL_PORT", "3306")),
+        database=os.environ.get("MYSQL_DB", "chrono_align"),
+        user=os.environ.get("MYSQL_USER", "root"),
+        password=os.environ.get("MYSQL_PASSWORD", ""),
+        cursorclass=pymysql.cursors.DictCursor,
+    )
+
+def _print_runs_mysql(limit: int) -> None:
+    conn = _mysql_conn_from_env()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM alignment_runs ORDER BY id DESC LIMIT %s", (limit,))
+            for r in cur.fetchall():
+                print(r)
+    finally:
+        conn.close()
+
+def _print_show_mysql(run_id: int) -> None:
+    conn = _mysql_conn_from_env()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM alignment_runs WHERE id = %s", (run_id,))
+            run = cur.fetchone()
+            cur.execute("SELECT * FROM aligned_tracks WHERE run_id = %s ORDER BY ts_ms, id LIMIT 50", (run_id,))
+            tracks = cur.fetchall()
+        print({"run": run, "tracks_preview": tracks})
+    finally:
+        conn.close()
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="chrono-align")
