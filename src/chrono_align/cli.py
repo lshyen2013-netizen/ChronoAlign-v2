@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import sqlite3
 from pathlib import Path
 
 from chrono_align.config import load_rules
@@ -29,10 +31,8 @@ def parse_clock_offsets(items: list[str] | None) -> dict[str, int]:
     return offsets
 
 
-
-def _print_runs_sqlite(db_path: str, limit: int) -> None:
-    import sqlite3
-    with sqlite3.connect(db_path) as conn:
+def _print_runs_sqlite(db_path: str | os.PathLike[str], limit: int) -> None:
+    with sqlite3.connect(os.fspath(db_path)) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT id, created_at, status FROM alignment_runs ORDER BY id DESC LIMIT ?",
@@ -41,9 +41,9 @@ def _print_runs_sqlite(db_path: str, limit: int) -> None:
     for r in rows:
         print(dict(r))
 
-def _print_show_sqlite(db_path: str, run_id: int) -> None:
-    import sqlite3
-    with sqlite3.connect(db_path) as conn:
+
+def _print_show_sqlite(db_path: str | os.PathLike[str], run_id: int) -> None:
+    with sqlite3.connect(os.fspath(db_path)) as conn:
         conn.row_factory = sqlite3.Row
         run = conn.execute("SELECT * FROM alignment_runs WHERE id = ?", (run_id,)).fetchone()
         tracks = conn.execute(
@@ -52,8 +52,10 @@ def _print_show_sqlite(db_path: str, run_id: int) -> None:
         ).fetchall()
     print({"run": dict(run) if run else None, "tracks_preview": [dict(t) for t in tracks]})
 
+
 def _mysql_conn_from_env():
-    import os, pymysql
+    import pymysql
+
     return pymysql.connect(
         host=os.environ.get("MYSQL_HOST", "127.0.0.1"),
         port=int(os.environ.get("MYSQL_PORT", "3306")),
@@ -63,29 +65,35 @@ def _mysql_conn_from_env():
         cursorclass=pymysql.cursors.DictCursor,
     )
 
+
 def _print_runs_mysql(limit: int) -> None:
     conn = _mysql_conn_from_env()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM alignment_runs ORDER BY id DESC LIMIT %s", (limit,))
+            cur.execute("SELECT * FROM alignment_runs ORDER BY run_id DESC LIMIT %s", (limit,))
             for r in cur.fetchall():
                 print(r)
     finally:
         conn.close()
 
+
 def _print_show_mysql(run_id: int) -> None:
     conn = _mysql_conn_from_env()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM alignment_runs WHERE id = %s", (run_id,))
+            cur.execute("SELECT * FROM alignment_runs WHERE run_id = %s", (run_id,))
             run = cur.fetchone()
-            cur.execute("SELECT * FROM aligned_tracks WHERE run_id = %s ORDER BY ts_ms, id LIMIT 50", (run_id,))
+            cur.execute(
+                "SELECT * FROM aligned_tracks WHERE run_id = %s ORDER BY ts_ms, id LIMIT 50",
+                (run_id,),
+            )
             tracks = cur.fetchall()
         print({"run": run, "tracks_preview": tracks})
     finally:
         conn.close()
 
-def main() -> None:
+
+def main() -> int:
     parser = argparse.ArgumentParser(prog="chrono-align")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -100,6 +108,16 @@ def main() -> None:
     align_cmd.add_argument("--db", type=Path, default=None)
     align_cmd.add_argument("--mysql-schema", type=Path, default=Path("db/schema_mysql.sql"))
 
+    runs_cmd = sub.add_parser("runs", help="실행 이력 목록 조회")
+    runs_cmd.add_argument("--backend", choices=["sqlite", "mysql"], default="sqlite")
+    runs_cmd.add_argument("--db", type=Path, default=Path("chrono_align.sqlite"))
+    runs_cmd.add_argument("--limit", type=int, default=20)
+
+    show_cmd = sub.add_parser("show", help="특정 실행 이력 상세 조회")
+    show_cmd.add_argument("--backend", choices=["sqlite", "mysql"], default="sqlite")
+    show_cmd.add_argument("--db", type=Path, default=Path("chrono_align.sqlite"))
+    show_cmd.add_argument("--run-id", type=int, required=True)
+
     args = parser.parse_args()
 
     if args.command == "runs":
@@ -108,6 +126,7 @@ def main() -> None:
         else:
             _print_runs_sqlite(args.db, args.limit)
         return 0
+
     if args.command == "show":
         if args.backend == "mysql":
             _print_show_mysql(args.run_id)
@@ -173,6 +192,10 @@ def main() -> None:
                 conn.close()
             print(f"MySQL 저장 완료: {cfg.host}:{cfg.port}/{cfg.database} (run_id={run_id})")
 
+        return 0
+
+    return 1
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
