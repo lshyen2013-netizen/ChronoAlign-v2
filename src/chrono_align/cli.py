@@ -102,6 +102,19 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    if args.command == "runs":
+        if args.backend == "mysql":
+            _print_runs_mysql(args.limit)
+        else:
+            _print_runs_sqlite(args.db, args.limit)
+        return 0
+    if args.command == "show":
+        if args.backend == "mysql":
+            _print_show_mysql(args.run_id)
+        else:
+            _print_show_sqlite(args.db, args.run_id)
+        return 0
+
     if args.command == "align":
         rules = load_rules(args.config)
         min_conf = args.min_conf if args.min_conf is not None else rules.fusion.min_confidence
