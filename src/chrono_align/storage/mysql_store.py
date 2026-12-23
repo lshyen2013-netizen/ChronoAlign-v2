@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import os
 from dataclasses import dataclass
@@ -40,9 +40,9 @@ def init_mysql_db(cfg: MySQLConfig, schema_path: str | Path = "db/schema_mysql.s
     )
     try:
         with conn.cursor() as cur:
-            sql_text = Path(schema_path).read_text(encoding="utf-8")
+            sql_text = Path(schema_path).read_text(encoding="utf-8-sig")
             for stmt in sql_text.split(";"):
-                statement = stmt.strip()
+                statement = stmt.lstrip("﻿").strip()
                 if statement:
                     cur.execute(statement)
         conn.commit()

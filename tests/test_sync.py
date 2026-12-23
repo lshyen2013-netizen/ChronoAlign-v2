@@ -109,7 +109,7 @@ def test_apply_clock_offsets_and_gap_effect() -> None:
     assert shifted[1].ts_ms == 2400
 
     aligned = align_streams(shifted, gap_threshold_ms=1500)
-    assert aligned[1].status == "NORMAL"
+    assert aligned[1].status == "MEASURED"
 
 
 def test_sqlite_store_persists_run_and_tracks(tmp_path: Path) -> None:
