@@ -35,7 +35,7 @@ def _print_runs_sqlite(db_path: str | os.PathLike[str], limit: int) -> None:
     with sqlite3.connect(os.fspath(db_path)) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            "SELECT id, created_at, status FROM alignment_runs ORDER BY id DESC LIMIT ?",
+            "SELECT run_id, created_at, input_path, aligned_count, merged_count, gap_count FROM alignment_runs ORDER BY run_id DESC LIMIT ?",
             (limit,),
         ).fetchall()
     for r in rows:
@@ -45,7 +45,7 @@ def _print_runs_sqlite(db_path: str | os.PathLike[str], limit: int) -> None:
 def _print_show_sqlite(db_path: str | os.PathLike[str], run_id: int) -> None:
     with sqlite3.connect(os.fspath(db_path)) as conn:
         conn.row_factory = sqlite3.Row
-        run = conn.execute("SELECT * FROM alignment_runs WHERE id = ?", (run_id,)).fetchone()
+        run = conn.execute("SELECT * FROM alignment_runs WHERE run_id = ?", (run_id,)).fetchone()
         tracks = conn.execute(
             "SELECT * FROM aligned_tracks WHERE run_id = ? ORDER BY ts_ms, id LIMIT 50",
             (run_id,),
