@@ -110,12 +110,12 @@ def main() -> int:
 
     runs_cmd = sub.add_parser("runs", help="실행 이력 목록 조회")
     runs_cmd.add_argument("--backend", choices=["sqlite", "mysql"], default="sqlite")
-    runs_cmd.add_argument("--db", type=Path, default=Path("chrono_align.sqlite"))
+    runs_cmd.add_argument("--db", type=Path, default=Path("reports/chrono_align.db"))
     runs_cmd.add_argument("--limit", type=int, default=20)
 
     show_cmd = sub.add_parser("show", help="특정 실행 이력 상세 조회")
     show_cmd.add_argument("--backend", choices=["sqlite", "mysql"], default="sqlite")
-    show_cmd.add_argument("--db", type=Path, default=Path("chrono_align.sqlite"))
+    show_cmd.add_argument("--db", type=Path, default=Path("reports/chrono_align.db"))
     show_cmd.add_argument("--run-id", type=int, required=True)
 
     args = parser.parse_args()
